@@ -1,4 +1,4 @@
-courtesy @bketelsen
+courtesy [@bketelsen](https://github.com/bketelsen)
 
 1. vgo get github.com/bketelsen/captainhook
     1. calls github by http
