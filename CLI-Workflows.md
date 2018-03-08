@@ -1,3 +1,5 @@
+courtesy @bketelsen
+
 1. vgo get github.com/bketelsen/captainhook
     1. calls github by http
 2. GOPROXY=athens vgo get github.com/bketelsen/captainhook
