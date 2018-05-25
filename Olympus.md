@@ -90,36 +90,26 @@ To achieve consistency between different Olympus **cloud deployment**s, each run
 - Every timer tick `T`
 - After a cache miss
 
-Each **cloud deployment** holds a log version number called `last_replicated` for each other **cloud deployment**'s log. The **cloud deployment** that is doing the pull will request all events in the target **cloud deployment** after `last_replicated`.
+Each **cloud deployment** holds a log version number called `last_replicated` for each other **cloud deployment**'s log. For this example, we will use `OM` as the **cloud deployment** that is pulling events, and `OA` as the target to pull from.
 
----
+`OM` will request events from `OA` after `last_replicated(OA)`. As `OM` receives log entries from `OA`, it merges each log entry into its working event log. If the event log already contains a log entry it receives, `OM` ignores the incoming one. Otherwise, `OM` downloads module metadata and source code (the zip file) from `OA` to own backing storage.
 
+It's important to note that _all operations on `OM`'s event log must be serialized_. The same goes for all **cloud deployment**'s event logs. This property enables `OM` to pull from multiple **cloud deployment**s concurrently.
 
-As an Olympus deployment receives event log updates from another deployment, it merges those logs into its own pending copy, applying database changes and deduplicating entries as it merges. Then, the deployment can process new entries:
-Downloading module bits, 
-Storing it in backing store,
-Preparing CDN links,
-Moving the pending log entry to the working log
-Example 1:
-T0 - OM has MxV1
-T1 - force tag to MxV1a
-T2 - cache-miss on OA
-T3 - pull on each
+After `OM` processes all log entries from `OA`, it updates its `last_replicated(OA)` pointer to the last entry it received from `OA`.
 
-OM - pulls OA[-], OG [] => [MxV1]
-OA - pulls OM[MxV1], OG[] => [MxV1 | MxV1a] --dedup-> [MxV1]
-OG - pulls OM[MxV1], OA[] => [MxV1]
-Example 2:
-T0 - OM has MxV1
-T1 - force tag to MxV1a
-T2 - cache-miss on OA
-T3 - force tag to MxV1b
-T4 - cache miss on OG
-T5 - pull on each
+### Push Synchronization
 
-OM - pulls OA[-], OG [] => [MxV1]
-OA - pulls OM[MxV1], OG[] => [MxV1 | MxV1a] --dedup-> [MxV1]
-// OG variation where OA is already synced
-OG - pulls OM[MxV1], OA[MxV1] => [MxV1 | MxV1 | MxV1b] --dedup-> [MxV1]
--- or -- // OA is not synced yet
-OG - pulls OM[MxV1], OA[] => [MxV1 | MxV1b] --dedup-> [MxV1]
+We introduce push synchronization as an optimization to proactively keep logs in sync across clouds. We'll use `OM` and `OA` as examples again in this section.
+
+When `OA` downloads a new module from an appropriate source that is not a **cloud deployment** (i.e. a VCS), it will do the following:
+
+1. Create a new log entry
+1. Download the metadata and source code to its storage (likely a CDN)
+1. Attempt to push the new log entry to `OA`
+
+If `OM` fails to push the new log entry to `OA`, it does not retry and proceeds. Missed pushes will be handled by pull synchronization.
+
+If `OM` succeeds, `OA` will receive the log entry. `OA` will _not_ update its `last_replicated(OM)` pointer, howver.it succeeds, `OA` will receive the log entry, append it as appropriate, and download code/metadata from `OM`. It will not, however, update its `last_replicated(OM)` pointer. Future pull synchronization will receive that log entry and simply deduplicate. We do this to avoid dropping log entries in the event of future push failures before the next pull synchronization.
+
+In practice, this means that the actual processing work on the next pull synchronization is equal to `latest_changes - received_push_notifications`.
