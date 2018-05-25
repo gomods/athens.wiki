@@ -1,3 +1,5 @@
+_Note: this document may be out of date_
+
 courtesy [@bketelsen](https://github.com/bketelsen)
 
 1. vgo get github.com/bketelsen/captainhook
