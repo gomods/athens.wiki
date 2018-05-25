@@ -5,7 +5,9 @@ Welcome to this project's wiki! The name of this repository is confusing and we 
 
 Development of both components is in progress, and I'll update this page when we have an alpha for testing. 
 
-Meanwhile, if you'd like to contribute, we have lots of ways to get involved:
+## Contributing
+
+Meanwhile, if you'd like to contribute, we ❤️ you and we have lots of ways to get involved:
 
 - The regular Github ways: filing an issue, submitting a pull request
 - Chatting away in the `#athens` channel on the Gophers slack
