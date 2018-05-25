@@ -1,9 +1,11 @@
-Welcome to this project's wiki! The name of this repository is confusing and we have plans to change it. Here are the components that we are developing inside this repo:
+Welcome to the Athens wiki! We're building all things Go package repository in here:
 
 1. [**Olympus**](https://github.com/gomods/athens/wiki/The-Central-Package-Registry-(Olympus)) - the central, globally distributed package repository
 2. [**Athens**](https://github.com/gomods/athens/wiki/Proxies-(Athens)) - the package proxy to be run by individuals/companies
 
-Development of both components is in progress, and I'll update this page when we have an alpha for testing. 
+Right now, this repo name is confusing because "Athens" is also a piece of the puzzle. Super confusing, right? We have plans to change it to something else.
+
+Anyway, development of both components is in progress, and we'd love you to get involved, so read on if you're interested...
 
 ## Contributing
 
