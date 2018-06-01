@@ -38,7 +38,7 @@ These properties are both important to design the **global deployment** and to e
 An Olympus **cloud deployment** has two major concerns:
 
 - Sharing module metadata & code
-- Staying current with what other Olympus **cloud deployments** are available
+- Staying current with what other Olympus **cloud deployment**s are available
 
 For the rest of this document, we’ll refer to these concerns as **data exchange** and **membership**, respectively.
 
@@ -49,67 +49,159 @@ Olympus will use separate protocols to do **data exchange** and **membership**.
 The overall design of the **global deployment** should ensure the following:
 
 - Module metadata and code is fetched from the appropriate source (i.e. a VCS)
-- Module metadata and code is replicated across all **cloud deployments**. As previously stated, replication may be eventually consistent.
+- Module metadata and code is replicated across all **cloud deployment**s. As previously stated, replication may be eventually consistent.
 
-Each **cloud deployment** holds a module database and an event log. The module database holds metadata and code for all modules that the cloud deployment is aware of, and the event log records all the operations the cloud deployment has done in its lifetime.
+Each **cloud deployment** holds:
+
+- A module database
+- A log of actions it has taken on the database (used to version the module database)
+
+The module database holds metadata and code for all modules that the cloud deployment is aware of, and the log records all the operations the cloud deployment has done in its lifetime.
 
 # The Module Database
 
-The module database is an up-to-date, rendered version of the event log. It is used to serve the vgo download API. For example, if the event log holds:
+The module database is made up of two components:
 
-```console
-ADD MxV1
+- A blob storage system (usually a CDN) that holds module metadata and source code
+- A key/value store that indicates whether and where a module MxV1 exists in the **cloud deployment**'s blob storage
+
+If a **cloud deployment** OM holds modules `MxV1`, `MxV2` and `MyV1`, its module database would look like the following:
+
+```
+Mx: {baseLocation: mycdn.com/Mx}
+My: {baseLocation: mycdn.com/My}
 ```
 
-Then the database will hold metadata about `MxV1` and its code (likely stored in a CDN).
+Note that `baseLocation` is intended for use in the `<meta>` redirect response passed to vgo. As a result, it may point to other **cloud deployment** blob storage systems. More information on that in the synching sections below.
 
-Then, when vgo makes a request to the **global deployment**, that request is routed to an individual **cloud deployment** (using round robin DNS as stated above). If that **cloud deployment** has the requested module in its database, it returns a response compatible with the vgo download protocol.
+# The Log
 
-## Cache Misses
+The log is an append-only record of actions that a **cloud deployment** OM has taken on its module database. The log exists only to facilitate module replication between **cloud deployment**s (more on how replication below).
 
-If an individual **cloud deployment** gets a request for a module that is not in its database, it returns a "not found" (i.e. HTTP 404) response to vgo and begins a cache fill operation in the background. This background operation is detailed in the "pull synchronization" section below.
+Below is an example event log:
 
-# The Event Log
+```
+ADD MxV1 ID1
+ADD MxV2 ID2
+ADD MyV1.5 ID3
+```
 
-Each **cloud deployment** holds an append-only event log. The log holds every module operation that it and other **cloud deployments** have done. Operations include:
+This log corresponds to a database that looks like the following:
 
-- Downloading code & metadata from a source (i.e. a VCS)
-- Module deletions (DMCA takedown, security vulnerability, or other edge case)
-- Module deprecations
-- Cloud version increments (see below)
-- Replicating code & metadata from other **cloud deployment**s (see below)
+```
+Mx: {baseLocation: mycdn.com/Mx}
+My: {baseLocation: mycdn.com/My}
+```
 
-## Event Log Replication
+And blob storage that holds versions 1 and 2 of Mx and version 1.5 of My.
 
-**Cloud deployment**s will replicate event logs proactively and reactively. We call proactive replication "push synchronizatio" and reactive replication "pull synchronization" in this document.
+## Log IDs
 
-### Pull Syncronization
+Note that each event log line holds ID data (`ID1`, `ID2`, etc...). These IDs are used to by other **cloud deployment**s as database versions. Details on how these IDs are used are below in the pull sync section.
 
-To achieve consistency between different Olympus **cloud deployment**s, each runs a background job to keep up to date with its peers. This job is executed in two cases:
+# Cache Misses
 
-- Every timer tick `T`
-- After a cache miss
+If an individual **cloud deployment** OM gets a request for a module MxV1 that is not in its database, it returns a "not found" (i.e. HTTP 404) response to vgo. Then, the following happens:
 
-Each **cloud deployment** holds a log version number called `last_replicated` for each other **cloud deployment**'s log. For this example, we will use `OM` as the **cloud deployment** that is pulling events, and `OA` as the target to pull from.
+- OM starts a background cache fill operation to look for MxV1 on OA and OG
+    - If OA and OG both report a miss, OM does a cache fill operation from the VCS and does a push synchronization (see below)
+- vgo downloads code directly from the VCS on the client's machine
 
-`OM` will request events from `OA` after `last_replicated(OA)`. As `OM` receives log entries from `OA`, it merges each log entry into its working event log. If the event log already contains a log entry it receives, `OM` ignores the incoming one. Otherwise, `OM` downloads module metadata and source code (the zip file) from `OA` to own backing storage.
+# Pull Sync
 
-It's important to note that _all operations on `OM`'s event log must be serialized_. The same goes for all **cloud deployment**'s event logs. This property enables `OM` to pull from multiple **cloud deployment**s concurrently.
+Each **cloud deployment** will actively sync its database with the others. Every timer tick `T a **cloud deployment** OM will query another **cloud deployment** OA for all the modules that changed or were added since the last time OM synched with OA.
 
-After `OM` processes all log entries from `OA`, it updates its `last_replicated(OA)` pointer to the last entry it received from `OA`.
+## Query Mechanism
 
-### Push Synchronization
+The query obviously relies on OA being able to provide deltas of its database over logical time. Logical time is communicated between OM and OA with log IDs (described above). The query algorithm is approximately:
 
-We introduce push synchronization as an optimization to proactively keep logs in sync across clouds. We'll use `OM` and `OA` as examples again in this section.
+```
+lastID := getLastQueriedID(OA)
+newDB, newID := query(OA, lastID) // get the new operations that happened on OA's database since lastID
+mergeDB(newDB) // merge newDB into my own DB
+storeLastQueriedID(OA, newID) // after this, getLastQueriedID(OA) will return newID
+```
 
-When `OA` downloads a new module from an appropriate source that is not a **cloud deployment** (i.e. a VCS), it will do the following:
+The two most important parts of this algorithm are the `newDB` response and the `mergeDB` function.
 
-1. Create a new log entry
-1. Download the metadata and source code to its storage (likely a CDN)
-1. Attempt to push the new log entry to `OA`
+### Database Diffs
 
-If `OM` fails to push the new log entry to `OA`, it does not retry and proceeds. Missed pushes will be handled by pull synchronization.
+Database diffs are sent from OA to OM in JSON that looks like the following:
 
-If `OM` succeeds, `OA` will receive the log entry. `OA` will _not_ update its `last_replicated(OM)` pointer, howver.it succeeds, `OA` will receive the log entry, append it as appropriate, and download code/metadata from `OM`. It will not, however, update its `last_replicated(OM)` pointer. Future pull synchronization will receive that log entry and simply deduplicate. We do this to avoid dropping log entries in the event of future push failures before the next pull synchronization.
+```json
+{
+	added: ["MxV1", "MxV2", "MyV1"],
+	deleted: ["MaB1", "MbV2"],
+	deprecated: ["MdB1"]
+}
+```
 
-In practice, this means that the actual processing work on the next pull synchronization is equal to `latest_changes - received_push_notifications`.
+Explicitly, this structure indicates that:
+
+- `MxV1`, `MxV2` and `MyV1` were added since `lastID`
+- `MaB1` and `MbV2` were deleted since `lastID`
+- `MdB1` was deprecated since `lastID`
+
+### Database Merging
+
+The `mergeDB` algorithm above receives a database diff and merges the new entries into its own database. It follows a few rules:
+
+- Deletes insert a tombstone into the database
+- If a module `MdV1` is tombstoned, all future operations that come via database diffs are sent to `/dev/null`
+- If module `MdV2` is deprecated, future add or deprecation diffs for `MdV2` are sent to `/dev/null`. Future delete operations can still tombstone
+
+The approximate algorithm for `mergeDB` is this:
+
+```
+func mergeDB(newDB) {
+	for added in newDB.added {
+		fromDB := lookup(added)
+		if fromDB != nil {
+			break // the module already exists (it may be deprecated or tombstoned), bail out
+		}
+		addToDB(added) // this adds the module to the module db's key/value store, but points baseLocation to the other cloud deployment's blob storage
+		go downloadCode(added) // this downloads the module to local blob storage, then updates the key/value store's baseLocation accordingly
+	}
+	for deprecated in newDB.deprecated {
+		fromDB := lookup(deprecated)
+		if fromDB.deleted() {
+			break // can't deprecated something that's already deleted
+		}
+		deprecateInDB(deprecated) // importantly, this function inserts a deprecation record into the DB even if the module wasn't already present!
+	}
+	for deleted in newDB.deleted {
+		deleteInDB(deleted) // importantly, this function inserts a tombstone into the DB even if the module wasn't already present!
+	}
+}		
+			
+```
+
+# Push Sync
+
+If a **cloud deployment** OM has a cache miss on a module MxV1, does a cache fill operation and discovers that no other **cloud deployment** OG or OA have MxV1, it fills from the VCS. After it finishes the fill operation, it saves the module code and metadata to its module database and adds a log entry for it. The algorithm look like the following:
+
+```
+newCode := fillFromVCS(MxV1)
+storeInDB(newCode)
+storeInLog(newCode)
+pushTo(OA, newCode) // retry and give up after N failures
+pushTo(OG, newCode) // retry and give up after N failures
+```
+
+The `pushTo` function is most important in this algorithm. It _only_ sends the existence of a new module, but no event log metadata (i.e. `lastID`):
+
+```
+func pushTo(OA, newCode) {
+	http.POST(OA, newCode.moduleName, newCode.moduleVersion, "https://OM.com/fetch")
+}
+```
+
+The endpoint in OA that receives the HTTP `POST` request in turn does the following:
+
+```
+func receive(moduleName, moduleVersion, fetchURL) {
+	addToDB(moduleName, moduleVersion, OM) // stores moduleName and moduleVersion in the key/value store, with baseLocation pointing to OM
+	go downloadCode(added) // this downloads the module to local blob storage, then updates the key/value store's baseLocation accordingly
+```
+
+Note again that `lastID` is not sent. Future pull syncs that OA does from OM will receive moduleName/moduleVersion in the 'added' section, and OA will properly do nothing because it already has moduleName/moduleVersion.
