@@ -126,13 +126,13 @@ The two most important parts of this algorithm are the `newDB` response and the 
 
 ### Database Diffs
 
-Database diffs are sent from OA to OM in JSON that looks like the following:
+OA uses its database log to construct a database diff starting from the `lastID` value that it receives from OM. It then sends the diff to OM in JSON that looks like the following:
 
 ```json
 {
-	added: ["MxV1", "MxV2", "MyV1"],
-	deleted: ["MaB1", "MbV2"],
-	deprecated: ["MdB1"]
+	"added": ["MxV1", "MxV2", "MyV1"],
+	"deleted": ["MaB1", "MbV2"],
+	"deprecated": ["MdB1"]
 }
 ```
 
