@@ -44,6 +44,8 @@ The important part of this algorithm is `lookupOnOlympus`. That function queries
 - Returns 404 if it has `MxV1` in the registry
 - Returns the base URL for MxV1 if it has `MxV1` in the registry
 
+Finally, if `MxV1` is fetched from an Olympus server, a background job will be created to periodically check that module and version for deletions and/or deprecations. In the event that one happens, Athens will delete it from the cache.
+
 # Exclude Lists and Private Module Filters
 
 To accommodate private (i.e. enterprise) deployments, Athens maintains two important access control mechanisms:
