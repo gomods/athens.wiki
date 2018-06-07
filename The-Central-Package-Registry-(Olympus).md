@@ -53,8 +53,11 @@ The overall design of the **global deployment** should ensure the following:
 
 Each **cloud deployment** holds:
 
-- A module database
+- A module metadata database
 - A log of actions it has taken on the database (used to version the module database)
+- Actual module source code and metadata
+    - This is what vgo requests
+    - Likely stored in a CDN
 
 The module database holds metadata and code for all modules that the cloud deployment is aware of, and the log records all the operations the cloud deployment has done in its lifetime.
 
@@ -63,9 +66,11 @@ The module database holds metadata and code for all modules that the cloud deplo
 The module database is made up of two components:
 
 - A blob storage system (usually a CDN) that holds module metadata and source code
+    - This is called the module CDN
 - A key/value store that indicates whether and where a module MxV1 exists in the **cloud deployment**'s blob storage
+    - This is called the module metadata database, or key/value storage
 
-If a **cloud deployment** OM holds modules `MxV1`, `MxV2` and `MyV1`, its module database would look like the following:
+If a **cloud deployment** OM holds modules `MxV1`, `MxV2` and `MyV1`, its module metadata database would look like the following:
 
 ```
 Mx: {baseLocation: mycdn.com/Mx}
