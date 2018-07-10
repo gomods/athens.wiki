@@ -1,1 +1,3 @@
-Welcome to the athens wiki!
+Hi Gophers! We're glad you're here. Please go check out our [README](https://github.com/gomods/athens/blob/master/README.md) for details on what we're doing, how to get involved, etc...
+
+Welcome and we hope you enjoy 😄 
