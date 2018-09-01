@@ -1,1 +1,1 @@
-Hi Gophers! This document has been moved to https://github.com/gomods/athens/blob/master/REGISTRY.md
+Hi Gophers! This document has been moved to https://docs.gomods.io/design/registry
