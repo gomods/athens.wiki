@@ -1,1 +1,0 @@
-Hi Gophers! This document has been moved to https://github.com/gomods/athens/blob/master/README.md#contributing
