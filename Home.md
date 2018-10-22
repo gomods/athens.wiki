@@ -1,1 +1,0 @@
-Our wiki has been moved to https://docs.gomods.io 💨
