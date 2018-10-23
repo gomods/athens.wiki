@@ -1,1 +1,3 @@
-Welcome to the Athens wiki!
+Welcome Gophers! This is the Athens wiki!
+
+Please see https://docs.gomods.io for detailed docs on how Athens works, how to use it, etc...
